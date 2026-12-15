@@ -51,8 +51,12 @@ window.addEventListener("message", (event) => {
 
 const state = {
   habits: [],
-  /** Messages by habit path, shown under the habit. */
+  /** What happened to the last change of each habit, by path, shown under it. */
   messages: new Map(),
+  /** Habits the last load couldn't read, by path, with why: shown under them, gone once they read. */
+  unreadable: new Map(),
+  /** The day shown as today, so a day change redraws. */
+  shownToday: null,
   /** The habit being renamed, or asked about removing: `{ path, mode: "rename" | "remove" }`. */
   editing: null,
   context: { timeZone: undefined, locale: undefined },
@@ -92,7 +96,8 @@ function button(text, onClick, properties = {}) {
 }
 
 function render() {
-  const days = lastDays(today(state.context.timeZone), DAYS_SHOWN);
+  state.shownToday = today(state.context.timeZone);
+  const days = lastDays(state.shownToday, DAYS_SHOWN);
   const labels = days.map((day) => dayLabel(day, state.context.locale));
   const shown = state.habits.filter((habit) => !habit.removed);
 
@@ -157,6 +162,7 @@ function render() {
 
     const messages = [
       editing === "remove" && `Remove ${habit.title}? Its days stay in your brain, and adding a habit of the same name brings them back.`,
+      state.unreadable.get(habit.path),
       state.messages.get(habit.path),
     ];
     for (const message of messages.filter(Boolean)) {
@@ -199,6 +205,7 @@ function describeError(error) {
 
 async function load() {
   const habits = [];
+  state.unreadable.clear();
   try {
     const { entries } = await request("aioe/brain.list", { path: BRANCH });
     for (const entry of entries) {
@@ -207,14 +214,21 @@ async function load() {
         const { note } = await request("aioe/brain.read", { path: entry.path });
         habits.push(habitFrom(note.path, note.version, note.content));
       } catch (error) {
-        state.messages.set(entry.path, `Couldn't read this habit (${error.code}), so its days aren't shown.`);
+        state.unreadable.set(entry.path, `Couldn't read this habit (${error.code}), so its days aren't shown.`);
         habits.push({ path: entry.path, title: entry.title || entry.path.split("/").at(-1), removed: false, days: new Set() });
       }
     }
     setStatus("");
   } catch (error) {
-    // No branch yet is no habits; any other failure is said, and the app still shows what it can.
-    setStatus(error.code === "not_found" ? "" : `Couldn't load your habits: ${describeError(error)}`);
+    // No branch yet is no habits. Any other failure is said, and the habits last loaded stay on screen, with the
+    // messages under them.
+    if (error.code !== "not_found") {
+      setStatus(`Couldn't load your habits again (${error.code}): ${error.message}. What you see may be out of date.`);
+      state.loaded = true;
+      render();
+      return;
+    }
+    setStatus("");
   }
   habits.sort((a, b) => a.title.localeCompare(b.title, state.context.locale) || a.path.localeCompare(b.path));
   state.habits = habits;
@@ -231,19 +245,22 @@ function enqueue(task) {
   return run;
 }
 
-/** Writes a note, reloads, and gives what to tell the user, or `null` when it was kept. Unless `showUnder` is false,
- * the message is also shown under the habit. */
-async function write(path, content, intent, unchanged, showUnder = true) {
+/**
+ * Writes a note, reloads, and gives what to tell the user, or `null` when it was kept. `unchanged` says what is still
+ * so if it wasn't kept. The message is shown under the habit, unless `underHabit` is false (a new habit has no row).
+ */
+async function write(path, content, intent, { unchanged, underHabit = true }) {
   let message = null;
   try {
-    const { outcomes } = await request("aioe/brain.write", { path, content, intent });
+    const result = await request("aioe/brain.write", { path, content, intent });
+    const outcomes = Array.isArray(result?.outcomes) ? result.outcomes : [];
     const outcome = outcomes.find((o) => o.path === path) ?? outcomes[0];
     message = outcome ? describeOutcome(outcome, unchanged) : "Your brain gave no outcome for this change, so it may not be kept.";
   } catch (error) {
     message = describeError(error);
   }
-  if (showUnder && message) state.messages.set(path, message);
-  else if (showUnder) state.messages.delete(path);
+  if (underHabit && message) state.messages.set(path, message);
+  else if (underHabit) state.messages.delete(path);
   await load();
   return message;
 }
@@ -256,7 +273,9 @@ function toggle(path, day) {
     if (!habit || habit.content === undefined) return;
     const ticked = habit.days.has(day);
     const when = dayLabel(day, state.context.locale).long;
-    await write(path, withDay(habit.content, day, !ticked), "replace", `${habit.title} on ${when} is still ${ticked ? "ticked" : "not ticked"}`);
+    await write(path, withDay(habit.content, day, !ticked), "replace", {
+      unchanged: `${habit.title} on ${when} is still ${ticked ? "ticked" : "not ticked"}`,
+    });
   });
 }
 
@@ -264,14 +283,15 @@ function rename(path, name) {
   return enqueue(async () => {
     const habit = habitAt(path);
     if (!habit || habit.content === undefined) return;
-    if (!slug(name)) {
-      state.messages.set(path, "Give the habit a name with a letter or digit in it.");
+    const problem = nameProblem(name, path);
+    if (problem) {
+      state.messages.set(path, problem);
       render();
       return;
     }
     state.editing = null;
     if (name === habit.title) return render();
-    await write(path, withTitle(habit.content, habit.title, name), "replace", `it is still called ${habit.title}`);
+    await write(path, withTitle(habit.content, habit.title, name), "replace", { unchanged: `it is still called ${habit.title}` });
   });
 }
 
@@ -280,31 +300,39 @@ function remove(path) {
     const habit = habitAt(path);
     state.editing = null;
     if (!habit || habit.content === undefined) return render();
-    const message = await write(path, withFields(habit.content, { removed: "true" }), "replace", `${habit.title} is still here`);
+    const message = await write(path, withFields(habit.content, { removed: "true" }), "replace", { unchanged: `${habit.title} is still here` });
     $("add-message").textContent = message ? "" : `Removed ${habit.title}. Its days are still in your brain.`;
   });
+}
+
+const sameName = (habit, name) => habit.title.toLowerCase() === name.toLowerCase();
+
+/** Why `name` can't be a habit's name (the habit at `ownPath`'s, if given), or `null` when it can. */
+function nameProblem(name, ownPath = null) {
+  if (!slug(name)) return "Give the habit a name with a letter or digit in it.";
+  const taken = state.habits.find((habit) => !habit.removed && habit.path !== ownPath && sameName(habit, name));
+  return taken ? `You already track ${taken.title}.` : null;
 }
 
 function add(name) {
   return enqueue(async () => {
     const addMessage = $("add-message");
-    if (!slug(name)) {
-      addMessage.textContent = "Give the habit a name with a letter or digit in it.";
+    const problem = nameProblem(name);
+    if (problem) {
+      addMessage.textContent = problem;
       return;
     }
-    const same = (habit) => habit.title.toLowerCase() === name.toLowerCase();
-    if (state.habits.some((habit) => !habit.removed && same(habit))) {
-      addMessage.textContent = `You already track ${name}.`;
-      return;
-    }
-    const before = state.habits.find((habit) => habit.removed && same(habit) && habit.content !== undefined);
+    const before = state.habits.find((habit) => habit.removed && sameName(habit, name) && habit.content !== undefined);
     let message;
     if (before) {
-      message = await write(before.path, withFields(before.content, { removed: "false" }), "replace", `${name} is not back yet`, false);
+      message = await write(before.path, withFields(before.content, { removed: "false" }), "replace", {
+        unchanged: `${name} is not back yet`,
+        underHabit: false,
+      });
       addMessage.textContent = message ?? `Brought back ${name}, with its days.`;
     } else {
       const path = pathFor(BRANCH, name, new Set(state.habits.map((habit) => habit.path)));
-      message = await write(path, newNote(name), "create", `there is no habit ${name} yet`, false);
+      message = await write(path, newNote(name), "create", { unchanged: `there is no habit ${name} yet`, underHabit: false });
       addMessage.textContent = message ?? `Added ${name}.`;
     }
   });
@@ -319,6 +347,11 @@ $("add").addEventListener("click", addFromInput);
 $("name").addEventListener("keydown", (event) => {
   if (event.key === "Enter") addFromInput();
 });
+
+// Left open past midnight, the columns move on a day.
+setInterval(() => {
+  if (state.loaded && today(state.context.timeZone) !== state.shownToday) render();
+}, 60_000);
 
 // ---- Start: the handshake, then the habits.
 

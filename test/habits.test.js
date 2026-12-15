@@ -66,13 +66,26 @@ test("renaming sets the title, and the heading when it was the old name", () => 
   assert.equal(H.habitFrom("habits/read", "v", renamed).title, 'Read "30" pages');
   assert.match(renamed, /^# Read "30" pages$/m);
   assert.match(renamed, /^mood: calm$/m);
+  assert.match(H.withTitle(READ, "Read 20 pages", "Pay $& back"), /^# Pay \$& back$/m);
   const ownHeading = H.withTitle("---\ntitle: Walk\n---\n# My walks\n", "Walk", "Stroll");
   assert.equal(ownHeading, '---\ntitle: "Stroll"\n---\n# My walks\n');
+});
+
+test("a CRLF note keeps CRLF line endings when changed", () => {
+  const crlf = READ.replaceAll("\n", "\r\n");
+  for (const changed of [H.withFields(crlf, { removed: "true" }), H.withDay(crlf, "2026-12-11", true), H.withTitle(crlf, "Read 20 pages", "Read")]) {
+    assert.doesNotMatch(changed, /[^\r]\n/);
+  }
+  assert.deepEqual([...H.habitFrom("habits/read", "v", H.withDay(crlf, "2026-12-11", true)).days], ["2026-12-10", "2026-12-11", "2026-12-13"]);
+  assert.equal(H.habitFrom("habits/read", "v", H.withFields(crlf, { removed: "True" })).removed, true);
 });
 
 test("a new habit's path is its slug, numbered when taken", () => {
   assert.equal(H.slug("  No phone after 10pm! "), "no-phone-after-10pm");
   assert.equal(H.slug("!!!"), "");
+  assert.equal(H.slug("Läsa böcker"), "läsa-böcker");
+  assert.equal(H.slug("読書"), "読書");
+  assert.equal(H.slug("a".repeat(59) + " b"), "a".repeat(59));
   assert.equal(H.pathFor("habits", "Read", new Set()), "habits/read");
   assert.equal(H.pathFor("habits", "Read", new Set(["habits/read", "habits/read-2"])), "habits/read-3");
 });

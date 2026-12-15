@@ -45,13 +45,14 @@
   /** The note with `changes` set in its front matter, every other line and the body as they were. */
   function withFields(content, changes) {
     const note = parseNote(content);
+    const eol = content.includes("\r\n") ? "\r\n" : "\n";
     const lines = [...note.lines];
     for (const [key, value] of Object.entries(changes)) {
       const at = lines.findIndex((line) => line.startsWith(`${key}:`));
       if (at >= 0) lines[at] = `${key}: ${value}`;
       else lines.push(`${key}: ${value}`);
     }
-    return `---\n${lines.join("\n")}\n---\n${note.body}`;
+    return `---${eol}${lines.join(eol)}${eol}---${eol}${note.body}`;
   }
 
   /** The `## Done` section of a body's lines: the heading's index and the end (exclusive), or null. */
@@ -81,7 +82,7 @@
     const { fields, body } = parseNote(typeof content === "string" ? content : "");
     const heading = /^# (.+)$/m.exec(body)?.[1]?.trim();
     const title = (typeof fields.title === "string" && fields.title.trim()) || heading || path.split("/").at(-1);
-    return { path, version, content, title, removed: fields.removed === "true", days: daysIn(body) };
+    return { path, version, content, title, removed: /^true$/i.test(fields.removed ?? ""), days: daysIn(body) };
   }
 
   /** The note with `day` ticked (`done` true) or unticked, everything else as it was. */
@@ -133,7 +134,7 @@
     const note = parseNote(renamed);
     const heading = /^# (.+)$/m.exec(note.body);
     if (!heading || heading[1].trim() !== oldTitle) return renamed;
-    const body = note.body.replace(heading[0], `# ${newTitle}`);
+    const body = note.body.replace(heading[0], () => `# ${newTitle}`);
     return `${renamed.slice(0, renamed.length - note.body.length)}${body}`;
   }
 
@@ -142,8 +143,11 @@
     return `---\ntitle: ${JSON.stringify(title)}\n---\n# ${title}\n\n## Done\n`;
   }
 
+  /** A name as a path segment: lowercase, every run of characters that are not letters or digits made one hyphen,
+   * no hyphen at either end, and at most 60 characters. Empty when the name has no letter or digit. */
   function slug(name) {
-    return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60).replace(/-+$/, "");
+    const dashed = name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
+    return Array.from(dashed).slice(0, 60).join("").replace(/-+$/, "");
   }
 
   /** Where a new habit called `name` goes: its slug, or the slug with `-2`, `-3`… when the path is taken. */
