@@ -1,0 +1,10 @@
+spec: apps/0.1
+name: habit-tracker
+title: Habit tracker
+description: Tick off your habits each day and see the last week at a glance. One note per habit in your brain.
+entry:
+  kind: html
+  path: index.html
+branches: [habits]
+setup: habit-tracker-setup
+connectors: []

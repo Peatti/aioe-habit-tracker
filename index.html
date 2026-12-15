@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Habit tracker</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <h1>Habits</h1>
+  <p id="status" role="status">Starting…</p>
+  <table>
+    <caption>The last 7 days. Tick a day to mark it, tick it again to clear it.</caption>
+    <thead><tr id="days"></tr></thead>
+    <tbody id="habits"></tbody>
+  </table>
+  <p id="empty" hidden>No habits yet. Add one below.</p>
+  <!-- No form: the frame's sandbox allows no form submission (apps spec S1). -->
+  <p class="add">
+    <label>New habit <input id="name" autocomplete="off"></label>
+    <button id="add" type="button">Add</button>
+  </p>
+  <p id="add-message" role="status"></p>
+  <script src="habits.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
