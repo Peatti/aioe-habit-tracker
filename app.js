@@ -53,6 +53,8 @@ const state = {
   habits: [],
   /** What happened to the last change of each habit, by path, shown under it. */
   messages: new Map(),
+  /** Days clicked whose write hasn't been answered yet, by `path|day`, with what was asked: ticked or not. */
+  clicked: new Map(),
   /** Habits the last load couldn't read, by path, with why: shown under them, gone once they read. */
   unreadable: new Map(),
   /** The day shown as today, so a day change redraws. */
@@ -132,7 +134,7 @@ function render() {
     }
 
     days.forEach((day, i) => {
-      const ticked = habit.days.has(day);
+      const ticked = shownTicked(habit, day);
       const cell = button(ticked ? "✓" : "", () => toggle(habit.path, day), {
         className: ticked ? "day ticked" : "day",
         ariaLabel: `${habit.title}, ${labels[i].long}: ${ticked ? "ticked" : "not ticked"}`,
@@ -203,21 +205,26 @@ function describeError(error) {
   return `Couldn't reach your brain (${error.code}): ${error.message}. Nothing changed.`;
 }
 
+const byTitle = (a, b) => a.title.localeCompare(b.title, state.context.locale) || a.path.localeCompare(b.path);
+
+/** Lists the branch and reads every habit in it, the reads all at once. */
 async function load() {
-  const habits = [];
+  let habits = [];
   state.unreadable.clear();
   try {
     const { entries } = await request("aioe/brain.list", { path: BRANCH });
-    for (const entry of entries) {
-      if (entry.kind !== "note") continue;
-      try {
-        const { note } = await request("aioe/brain.read", { path: entry.path });
-        habits.push(habitFrom(note.path, note.version, note.content));
-      } catch (error) {
-        state.unreadable.set(entry.path, `Couldn't read this habit (${error.code}), so its days aren't shown.`);
-        habits.push({ path: entry.path, title: entry.title || entry.path.split("/").at(-1), removed: false, days: new Set() });
-      }
-    }
+    const notes = entries.filter((entry) => entry.kind === "note");
+    habits = await Promise.all(
+      notes.map(async (entry) => {
+        try {
+          const { note } = await request("aioe/brain.read", { path: entry.path });
+          return habitFrom(note.path, note.version, note.content);
+        } catch (error) {
+          state.unreadable.set(entry.path, `Couldn't read this habit (${error.code}), so its days aren't shown.`);
+          return { path: entry.path, title: entry.title || entry.path.split("/").at(-1), removed: false, days: new Set() };
+        }
+      }),
+    );
     setStatus("");
   } catch (error) {
     // No branch yet is no habits. Any other failure is said, and the habits last loaded stay on screen, with the
@@ -230,13 +237,27 @@ async function load() {
     }
     setStatus("");
   }
-  habits.sort((a, b) => a.title.localeCompare(b.title, state.context.locale) || a.path.localeCompare(b.path));
+  habits.sort(byTitle);
   state.habits = habits;
   state.loaded = true;
   render();
 }
 
-// Writes run one at a time, each from the notes as they are once the one before has been answered and reloaded,
+/** Reads one habit again, after a write to it; if it can't be read, loads them all. */
+async function refresh(path) {
+  let note;
+  try {
+    ({ note } = await request("aioe/brain.read", { path }));
+  } catch {
+    return load();
+  }
+  const habit = habitFrom(note.path, note.version, note.content);
+  state.habits = [...state.habits.filter((h) => h.path !== path), habit].sort(byTitle);
+  state.unreadable.delete(path);
+  render();
+}
+
+// Writes run one at a time, each from the notes as they are once the one before has been answered and read again,
 // so two quick clicks on one habit don't write over each other.
 let queue = Promise.resolve();
 function enqueue(task) {
@@ -246,7 +267,7 @@ function enqueue(task) {
 }
 
 /**
- * Writes a note, reloads, and gives what to tell the user, or `null` when it was kept. `unchanged` says what is still
+ * Writes a note, reads it again, and gives what to tell the user, or `null` when it was kept. `unchanged` says what is still
  * so if it wasn't kept. The message is shown under the habit, unless `underHabit` is false (a new habit has no row).
  */
 async function write(path, content, intent, { unchanged, underHabit = true }) {
@@ -261,21 +282,40 @@ async function write(path, content, intent, { unchanged, underHabit = true }) {
   }
   if (underHabit && message) state.messages.set(path, message);
   else if (underHabit) state.messages.delete(path);
-  await load();
+  await refresh(path);
   return message;
 }
 
 const habitAt = (path) => state.habits.find((habit) => habit.path === path);
 
+/** Whether a day shows as ticked: as clicked while its write is waiting, else as the note says. */
+function shownTicked(habit, day) {
+  const key = `${habit.path}|${day}`;
+  return state.clicked.has(key) ? state.clicked.get(key) : habit.days.has(day);
+}
+
+// A click shows straight away; the write follows in the queue. If it isn't kept, the note read after it shows the
+// day as it really is, with the message saying why.
 function toggle(path, day) {
+  const shown = habitAt(path);
+  if (!shown || shown.content === undefined) return;
+  const key = `${path}|${day}`;
+  const want = !shownTicked(shown, day);
+  state.clicked.set(key, want);
+  render();
   return enqueue(async () => {
     const habit = habitAt(path);
-    if (!habit || habit.content === undefined) return;
-    const ticked = habit.days.has(day);
-    const when = dayLabel(day, state.context.locale).long;
-    await write(path, withDay(habit.content, day, !ticked), "replace", {
-      unchanged: `${habit.title} on ${when} is still ${ticked ? "ticked" : "not ticked"}`,
-    });
+    try {
+      if (!habit || habit.content === undefined) return;
+      const when = dayLabel(day, state.context.locale).long;
+      await write(path, withDay(habit.content, day, want), "replace", {
+        unchanged: `${habit.title} on ${when} is still ${want ? "not ticked" : "ticked"}`,
+      });
+    } finally {
+      // A later click on the same day has its own write coming: leave what it shows.
+      if (state.clicked.get(key) === want) state.clicked.delete(key);
+      render();
+    }
   });
 }
 
