@@ -61,6 +61,10 @@ const state = {
   shownToday: null,
   /** The habit being renamed, or asked about removing: `{ path, mode: "rename" | "remove" }`. */
   editing: null,
+  /** Habits already shown, so only a new card rises in. */
+  seen: new Set(),
+  /** The day just clicked, `path|day`, so its dot pops once. */
+  flash: null,
   context: { timeZone: undefined, locale: undefined },
   loaded: false,
 };
@@ -83,7 +87,16 @@ function setStatus(text) {
   $("status").textContent = text;
 }
 
-// ---- The screen.
+// ---- The screen: a ring for today up top, then a card per habit with the week as dots.
+
+const SVG = "http://www.w3.org/2000/svg";
+const ICONS = {
+  tick: "M5 12.5l4.5 4.5L19 7.5",
+  rename: "M4 20h4L19 9l-4-4L4 16z",
+  remove: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
+};
+/** The hues a habit's colour is picked from, by its path, so a habit keeps its colour. */
+const HUES = [268, 190, 330, 150, 40, 300, 220, 10];
 
 function element(tag, properties = {}, ...children) {
   const node = Object.assign(document.createElement(tag), properties);
@@ -97,87 +110,241 @@ function button(text, onClick, properties = {}) {
   return node;
 }
 
+function icon(name) {
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(SVG, "path");
+  path.setAttribute("d", ICONS[name]);
+  svg.append(path);
+  return svg;
+}
+
+function iconButton(name, label, onClick, disabled) {
+  const node = button("", onClick, { className: "icon-btn", ariaLabel: label, title: label, disabled });
+  node.append(icon(name));
+  return node;
+}
+
+function hueOf(path) {
+  let hash = 0;
+  for (const char of path) hash = (hash * 31 + char.codePointAt(0)) >>> 0;
+  return HUES[hash % HUES.length];
+}
+
+/** A day's one-letter name, as a column heading over the dots. */
+function narrowDay(day) {
+  const date = new Date(`${day}T00:00:00Z`);
+  try {
+    return new Intl.DateTimeFormat(state.context.locale || undefined, { weekday: "narrow", timeZone: "UTC" }).format(date);
+  } catch {
+    return new Intl.DateTimeFormat("en", { weekday: "narrow", timeZone: "UTC" }).format(date);
+  }
+}
+
+function greeting() {
+  let hour;
+  try {
+    hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: state.context.timeZone || undefined }).format(new Date()));
+  } catch {
+    hour = new Date().getHours();
+  }
+  return hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+}
+
+/** The headline: how today is going, in a few words. Never says a change was kept: the ring shows what's ticked. */
+function headline(count, ticked) {
+  const words = (plain, bright) => [plain, ...(bright ? [" ", element("em", { textContent: bright })] : [])];
+  if (!state.loaded) return words("Habits");
+  if (count === 0) return words("Let's", "begin.");
+  if (ticked === count) return words("Every habit, today.", "Beautiful.");
+  if (ticked === 0) return words(`${greeting()}.`);
+  return words(`${count - ticked} to go.`, "Keep going.");
+}
+
 function render() {
   state.shownToday = today(state.context.timeZone);
   const days = lastDays(state.shownToday, DAYS_SHOWN);
   const labels = days.map((day) => dayLabel(day, state.context.locale));
   const shown = state.habits.filter((habit) => !habit.removed);
+  const todayTicked = shown.filter((habit) => shownTicked(habit, state.shownToday)).length;
+  const weekTicks = shown.reduce((sum, habit) => sum + days.filter((day) => shownTicked(habit, day)).length, 0);
 
-  const head = $("days");
-  head.replaceChildren(
-    element("th", { scope: "col", textContent: "Habit" }),
-    ...labels.map((label, i) =>
-      element("th", { scope: "col", textContent: i === days.length - 1 ? "Today" : label.short, title: label.long }),
-    ),
-    element("th", { scope: "col", className: "actions-head" }),
+  // The hero.
+  const share = shown.length ? (todayTicked / shown.length) * 100 : 0;
+  $("ring").style.setProperty("--p", String(share));
+  $("ring").classList.toggle("full", shown.length > 0 && todayTicked === shown.length);
+  $("ring-count").textContent = shown.length ? `${todayTicked}/${shown.length}` : "–";
+  $("headline").replaceChildren(...headline(shown.length, todayTicked));
+  $("date").textContent = labels.at(-1).long;
+  $("stats").replaceChildren(
+    ...(shown.length
+      ? [
+          element("span", { className: "chip" }, element("b", { textContent: `${Math.round((weekTicks / (shown.length * DAYS_SHOWN)) * 100)}%` }), " of the last 7 days"),
+          element("span", { className: "chip" }, element("b", { textContent: String(weekTicks) }), weekTicks === 1 ? " tick in 7 days" : " ticks in 7 days"),
+        ]
+      : []),
   );
 
-  const body = $("habits");
-  body.replaceChildren();
-  for (const habit of shown) {
-    const row = element("tr");
-    row.dataset.path = habit.path;
+  // A card per habit.
+  const cards = $("habits");
+  cards.replaceChildren();
+  const firstShow = state.seen.size === 0;
+  for (const [index, habit] of shown.entries()) {
     const editing = state.editing?.path === habit.path ? state.editing.mode : null;
+    const disabled = habit.content === undefined;
+    const card = element("article", { className: "card habit" });
+    card.dataset.path = habit.path;
+    card.style.setProperty("--h", String(hueOf(habit.path)));
+    if (!state.seen.has(habit.path)) {
+      card.classList.add("enter");
+      if (firstShow) card.style.animationDelay = `${index * 40}ms`;
+    }
+    if (shownTicked(habit, state.shownToday)) card.classList.add("today-ticked");
 
+    const grow = element("div", { className: "grow" });
     if (editing === "rename") {
-      const input = element("input", { value: state.editing.draft ?? habit.title, autocomplete: "off", ariaLabel: `New name for ${habit.title}` });
+      const input = element("input", { className: "field", value: state.editing.draft ?? habit.title, autocomplete: "off", ariaLabel: `New name for ${habit.title}` });
       input.addEventListener("input", () => (state.editing.draft = input.value));
-      const doRename = () => rename(habit.path, input.value.trim());
       input.addEventListener("keydown", (event) => {
-        if (event.key === "Enter") doRename();
+        if (event.key === "Enter") rename(habit.path, input.value.trim());
         if (event.key === "Escape") stopEditing();
       });
-      row.append(element("th", { scope: "row" }, input));
+      grow.append(input);
       queueMicrotask(() => input.focus());
     } else {
-      row.append(element("th", { scope: "row", textContent: habit.title }));
+      const count = days.filter((day) => shownTicked(habit, day)).length;
+      grow.append(element("h2", { textContent: habit.title }), element("small", { textContent: `${count} of the last 7 days` }));
     }
+    const initial = [...habit.title.trim()][0]?.toLocaleUpperCase(state.context.locale) ?? "·";
+    card.append(element("div", { className: "card-head" }, element("div", { className: "orb", textContent: initial, ariaHidden: "true" }), grow));
+    card.append(
+      element(
+        "div",
+        { className: "menu" },
+        iconButton("rename", `Rename ${habit.title}`, () => startEditing(habit.path, "rename"), disabled),
+        iconButton("remove", `Remove ${habit.title}`, () => startEditing(habit.path, "remove"), disabled),
+      ),
+    );
 
+    const week = element("div", { className: "week" });
     days.forEach((day, i) => {
+      const isToday = i === days.length - 1;
       const ticked = shownTicked(habit, day);
-      const cell = button(ticked ? "✓" : "", () => toggle(habit.path, day), {
-        className: ticked ? "day ticked" : "day",
+      const key = `${habit.path}|${day}`;
+      const dot = button("", () => toggle(habit.path, day), {
+        className: ["dot", ticked && "ticked", state.clicked.has(key) && "waiting", state.flash === key && "pop"].filter(Boolean).join(" "),
         ariaLabel: `${habit.title}, ${labels[i].long}: ${ticked ? "ticked" : "not ticked"}`,
+        title: labels[i].long,
+        disabled,
       });
-      cell.setAttribute("aria-pressed", String(ticked));
-      if (habit.content === undefined) cell.disabled = true;
-      row.append(element("td", {}, cell));
+      dot.dataset.key = key;
+      dot.setAttribute("aria-pressed", String(ticked));
+      dot.append(icon("tick"));
+      week.append(
+        element("div", { className: isToday ? "day today" : "day" }, element("span", { className: "day-name", ariaHidden: "true", textContent: isToday ? "Today" : narrowDay(day) }), dot),
+      );
     });
+    card.append(week);
 
-    const actions = element("td", { className: "actions" });
     if (editing === "rename") {
-      actions.append(
-        button("Rename", () => rename(habit.path, row.querySelector("input").value.trim())),
-        button("Cancel", stopEditing),
+      card.append(
+        element(
+          "div",
+          { className: "ask" },
+          element(
+            "div",
+            { className: "buttons" },
+            button("Rename", () => rename(habit.path, card.querySelector("input").value.trim()), { className: "btn" }),
+            button("Cancel", stopEditing, { className: "btn quiet" }),
+          ),
+        ),
       );
     } else if (editing === "remove") {
-      actions.append(button("Yes, remove", () => remove(habit.path)), button("Keep", stopEditing));
-    } else {
-      const disabled = habit.content === undefined;
-      actions.append(
-        button("Rename", () => startEditing(habit.path, "rename"), { disabled }),
-        button("Remove", () => startEditing(habit.path, "remove"), { disabled }),
+      card.append(
+        element(
+          "div",
+          { className: "ask danger" },
+          element("p", { role: "status", textContent: `Remove ${habit.title}? Its days stay in your brain, and adding a habit of the same name brings them back.` }),
+          element(
+            "div",
+            { className: "buttons" },
+            button("Yes, remove", () => remove(habit.path), { className: "btn danger" }),
+            button("Keep", stopEditing, { className: "btn quiet" }),
+          ),
+        ),
       );
     }
-    row.append(actions);
-    body.append(row);
-
-    const messages = [
-      editing === "remove" && `Remove ${habit.title}? Its days stay in your brain, and adding a habit of the same name brings them back.`,
-      state.unreadable.get(habit.path),
-      state.messages.get(habit.path),
-    ];
-    for (const message of messages.filter(Boolean)) {
-      body.append(
-        element("tr", { className: "message-row" }, element("td", { colSpan: days.length + 2, className: "message", role: "status", textContent: message })),
-      );
+    for (const message of [state.unreadable.get(habit.path), state.messages.get(habit.path)].filter(Boolean)) {
+      card.append(element("p", { className: "note", role: "status", textContent: message }));
     }
+    cards.append(card);
   }
+  for (const habit of shown) state.seen.add(habit.path);
+  state.flash = null;
+
   $("empty").hidden = shown.length > 0 || !state.loaded;
   notify("ui/notifications/size-changed", {
     width: document.documentElement.scrollWidth,
     height: document.documentElement.scrollHeight,
   });
+}
+
+// ---- Confetti, for a tick the brain kept, and more for the last habit of the day.
+
+const fx = $("fx");
+const pen = fx.getContext("2d");
+let pieces = [];
+const quiet = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function burst(key, big) {
+  if (quiet()) return;
+  const dot = key && document.querySelector(`.dot[data-key="${CSS.escape(key)}"]`);
+  const box = dot?.getBoundingClientRect();
+  const x = box && !big ? box.left + box.width / 2 : innerWidth / 2;
+  const y = box && !big ? box.top + box.height / 2 : Math.min(innerHeight * 0.3, 220);
+  const hue = dot ? Number(dot.closest(".habit")?.style.getPropertyValue("--h")) : undefined;
+  const count = big ? 160 : 14;
+  const wasIdle = pieces.length === 0;
+  for (let i = 0; i < count; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = big ? 4 + Math.random() * 9 : 2 + Math.random() * 3;
+    pieces.push({
+      x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - (big ? 5 : 1.5), life: 1,
+      size: big ? 5 + Math.random() * 6 : 3 + Math.random() * 3, spin: (Math.random() - 0.5) * 0.4, turn: Math.random() * 6,
+      hue: big || !hue ? HUES[i % HUES.length] : hue, strip: Math.random() > 0.5,
+    });
+  }
+  if (wasIdle) requestAnimationFrame(frame);
+}
+
+function frame() {
+  const ratio = devicePixelRatio || 1;
+  fx.width = innerWidth * ratio;
+  fx.height = innerHeight * ratio;
+  pen.scale(ratio, ratio);
+  pieces = pieces.filter((piece) => piece.life > 0);
+  for (const piece of pieces) {
+    piece.x += piece.vx;
+    piece.y += piece.vy;
+    piece.vy += 0.22;
+    piece.vx *= 0.98;
+    piece.turn += piece.spin;
+    piece.life -= 0.014;
+    pen.save();
+    pen.globalAlpha = Math.max(piece.life, 0);
+    pen.translate(piece.x, piece.y);
+    pen.rotate(piece.turn);
+    pen.fillStyle = `oklch(0.72 0.17 ${piece.hue})`;
+    if (piece.strip) pen.fillRect(-piece.size / 2, -piece.size / 4, piece.size, piece.size / 2);
+    else {
+      pen.beginPath();
+      pen.arc(0, 0, piece.size / 2.4, 0, Math.PI * 2);
+      pen.fill();
+    }
+    pen.restore();
+  }
+  if (pieces.length) requestAnimationFrame(frame);
 }
 
 function startEditing(path, mode) {
@@ -302,19 +469,30 @@ function toggle(path, day) {
   const key = `${path}|${day}`;
   const want = !shownTicked(shown, day);
   state.clicked.set(key, want);
+  state.flash = key;
+  navigator.vibrate?.(8);
   render();
   return enqueue(async () => {
     const habit = habitAt(path);
+    let kept = false;
     try {
       if (!habit || habit.content === undefined) return;
       const when = dayLabel(day, state.context.locale).long;
-      await write(path, withDay(habit.content, day, want), "replace", {
+      const message = await write(path, withDay(habit.content, day, want), "replace", {
         unchanged: `${habit.title} on ${when} is still ${want ? "not ticked" : "ticked"}`,
       });
+      kept = message === null && want && habitAt(path)?.days.has(day);
     } finally {
       // A later click on the same day has its own write coming: leave what it shows.
       if (state.clicked.get(key) === want) state.clicked.delete(key);
       render();
+    }
+    // Confetti only once the brain has kept the tick; a burst for the whole screen when it was today's last habit.
+    if (kept) {
+      const shownNow = state.habits.filter((h) => !h.removed);
+      const all = day === state.shownToday && shownNow.every((h) => h.days.has(day));
+      burst(key, false);
+      if (all) burst(null, true);
     }
   });
 }
@@ -400,7 +578,7 @@ async function start() {
   try {
     result = await request("ui/initialize", {
       protocolVersion: "2026-01-26",
-      appInfo: { name: "habit-tracker", version: "0.1.0" },
+      appInfo: { name: "habit-tracker", version: "0.2.0" },
       appCapabilities: {},
     });
   } catch (error) {
