@@ -299,11 +299,22 @@ function render() {
   state.flash = null;
 
   $("empty").hidden = shown.length > 0 || !state.loaded;
-  notify("ui/notifications/size-changed", {
-    width: document.documentElement.scrollWidth,
-    height: document.documentElement.scrollHeight,
-  });
 }
+
+// ---- The frame's size: the host sizes the frame to the page, so the page itself never scrolls. A page taller than its
+// frame, even by a fraction of a pixel, scrolls inside it, and on a phone the first swipe then goes to that sliver
+// instead of the host. So the height is rounded up, and sent again whenever the page changes size (a redraw, the
+// font arriving, the phone turning), not only after a redraw.
+
+let sentSize = "";
+function sendSize() {
+  const box = document.body.getBoundingClientRect();
+  const size = { width: Math.ceil(box.width), height: Math.ceil(box.height) };
+  if (`${size.width}x${size.height}` === sentSize) return;
+  sentSize = `${size.width}x${size.height}`;
+  notify("ui/notifications/size-changed", size);
+}
+new ResizeObserver(sendSize).observe(document.body);
 
 // ---- Confetti, for a tick the brain kept, and more for the last habit of the day.
 
@@ -593,7 +604,7 @@ async function start() {
   try {
     result = await request("ui/initialize", {
       protocolVersion: "2026-01-26",
-      appInfo: { name: "habit-tracker", version: "0.3.0" },
+      appInfo: { name: "habit-tracker", version: "0.3.1" },
       appCapabilities: {},
     });
   } catch (error) {
