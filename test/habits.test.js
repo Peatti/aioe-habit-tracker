@@ -90,6 +90,16 @@ test("a new habit's path is its slug, numbered when taken", () => {
   assert.equal(H.pathFor("habits", "Read", new Set(["habits/read", "habits/read-2"])), "habits/read-3");
 });
 
+test("streaks: current ends today or yesterday, longest is the best run, the future is ignored", () => {
+  const s = (days, today = "2026-12-16") => H.streaks(new Set(days), today);
+  assert.deepEqual(s([]), { current: 0, longest: 0 });
+  assert.deepEqual(s(["2026-12-14", "2026-12-15", "2026-12-16"]), { current: 3, longest: 3 });
+  assert.deepEqual(s(["2026-12-14", "2026-12-15"]), { current: 2, longest: 2 });
+  assert.deepEqual(s(["2026-12-13", "2026-12-15"]), { current: 1, longest: 1 });
+  assert.deepEqual(s(["2026-11-29", "2026-11-30", "2026-12-01", "2026-12-02", "2026-12-16"]), { current: 1, longest: 4 });
+  assert.deepEqual(s(["2026-12-16", "2026-12-17", "2026-12-18"]), { current: 1, longest: 1 });
+});
+
 test("the last 7 days end today in the user's time zone", () => {
   const now = new Date("2026-12-15T23:30:00Z");
   assert.equal(H.today("UTC", now), "2026-12-15");

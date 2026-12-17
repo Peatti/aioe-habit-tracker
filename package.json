@@ -1,6 +1,6 @@
 {
   "name": "aioe-habit-tracker",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A habit tracker app for the AIOE: habits down the side, the last 7 days across, each day done or not.",
   "private": true,
   "license": "MIT",

@@ -180,6 +180,35 @@
     return days;
   }
 
+  /** The day before `day`. */
+  function dayBefore(day) {
+    return lastDays(day, 2)[0];
+  }
+
+  /**
+   * A habit's streaks from its done days: `current` is the run of consecutive days ending today, or ending yesterday
+   * when today isn't ticked yet (the streak is still alive); `longest` is the longest run ever. Days after `today`
+   * are ignored. Worked out each time, never stored.
+   */
+  function streaks(days, today) {
+    const past = [...days].filter((day) => day <= today).sort();
+    let longest = 0;
+    let run = 0;
+    let previous = null;
+    for (const day of past) {
+      run = previous !== null && dayBefore(day) === previous ? run + 1 : 1;
+      longest = Math.max(longest, run);
+      previous = day;
+    }
+    let current = 0;
+    let day = days.has(today) ? today : dayBefore(today);
+    while (days.has(day)) {
+      current++;
+      day = dayBefore(day);
+    }
+    return { current, longest };
+  }
+
   /** A day as a column heading or in words: `{ short: "Mon 14", long: "Monday 14 December" }`. */
   function dayLabel(day, locale) {
     const date = new Date(`${day}T00:00:00Z`);
@@ -193,7 +222,7 @@
     return { short: format({ weekday: "short", day: "numeric" }), long: format({ weekday: "long", day: "numeric", month: "long" }) };
   }
 
-  const HabitNotes = { isDate, parseNote, withFields, habitFrom, withDay, withTitle, newNote, slug, pathFor, today, lastDays, dayLabel };
+  const HabitNotes = { isDate, parseNote, withFields, habitFrom, withDay, withTitle, newNote, slug, pathFor, today, lastDays, streaks, dayLabel };
   if (typeof module === "object" && module.exports) module.exports = HabitNotes;
   else root.HabitNotes = HabitNotes;
 })(typeof globalThis === "object" ? globalThis : this);

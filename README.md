@@ -1,6 +1,6 @@
 # Habit tracker
 
-An app for the [AIOE](https://github.com/Peatti/aioe): habits down the side, the last 7 days across, and each day done or not done. Add, rename and remove habits. Nothing more: no streaks, counts or notes per day. It is meant to be the starting point for your own copy, changed by an agent into whatever you need.
+An app for the [AIOE](https://github.com/Peatti/aioe): a card per habit with the last 7 days as dots, each day done or not done, and each habit's streak (days in a row up to today) and its best. Add, rename and remove habits. Nothing more: no counts or notes per day, and streaks are worked out from the days, never stored. It is meant to be the starting point for your own copy, changed by an agent into whatever you need.
 
 It follows the AIOE's apps spec 0.1. Your habits live in your brain, one note per habit in the `habits` branch, so other apps and your agents can read them too. [`DATA.md`](DATA.md) says how a note looks.
 
