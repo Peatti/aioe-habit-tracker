@@ -13,7 +13,8 @@ In the AIOE's shell, open **Apps**, give this repository's URL, `https://github.
 | File | What it is |
 |------|------------|
 | `app.yaml` | The manifest. |
-| `index.html`, `app.js`, `style.css` | The app. `app.js` speaks the host protocol and draws the screen. |
+| `index.html`, `app.js`, `style.css` | The app. `app.js` speaks the host protocol and draws the screen: a ring for today, a card per habit with the week as dots, and confetti when your brain keeps a tick. It follows the AIOE's light or dark theme and colours. |
+| `fonts/` | Figtree, the AIOE's font, shipped with the app since it can load nothing from elsewhere ([SIL Open Font License](fonts/OFL.txt)). |
 | `habits.js` | Reading and changing habit notes, as `DATA.md` says. No protocol or screen, so it can be tested on its own. |
 | `DATA.md` | What the notes in `habits` mean. |
 | `habit-tracker-setup/` | The setup skill. |

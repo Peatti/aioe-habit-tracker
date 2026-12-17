@@ -2,24 +2,41 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Habit tracker</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <h1>Habits</h1>
-  <p id="status" role="status">Starting…</p>
-  <table>
-    <caption>The last 7 days. Tick a day to mark it, tick it again to clear it.</caption>
-    <thead><tr id="days"></tr></thead>
-    <tbody id="habits"></tbody>
-  </table>
-  <p id="empty" hidden>No habits yet. Add one below.</p>
-  <!-- No form: the frame's sandbox allows no form submission (apps spec S1). -->
-  <p class="add">
-    <label>New habit <input id="name" autocomplete="off"></label>
-    <button id="add" type="button">Add</button>
-  </p>
-  <p id="add-message" role="status"></p>
+  <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+  <main class="wrap">
+    <header class="hero">
+      <div class="ring" id="ring"><div><b id="ring-count">0/0</b><span>today</span></div></div>
+      <div class="hero-text">
+        <h1 id="headline">Habits</h1>
+        <p id="date"></p>
+        <div class="stats" id="stats"></div>
+      </div>
+    </header>
+    <p id="status" role="status">Starting…</p>
+    <section class="empty" id="empty" hidden>
+      <div class="empty-art" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+      <h2>Start a habit</h2>
+      <p>Pick one small thing to do each day, and tick it off here.</p>
+    </section>
+    <section class="grid" aria-label="Habits, the last 7 days">
+      <div id="habits" class="cards"></div>
+      <!-- No form: the frame's sandbox allows no form submission (apps spec S1). -->
+      <div class="card add-card">
+        <label for="name">New habit</label>
+        <div class="add-row">
+          <input id="name" class="field" autocomplete="off" placeholder="e.g. Read 20 pages">
+          <button id="add" class="btn" type="button">Add</button>
+        </div>
+        <p id="add-message" class="note info" role="status"></p>
+      </div>
+    </section>
+  </main>
+  <canvas id="fx" aria-hidden="true"></canvas>
   <script src="habits.js"></script>
   <script src="app.js"></script>
 </body>
