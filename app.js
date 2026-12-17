@@ -4,7 +4,7 @@
 
 const BRANCH = "habits";
 const DAYS_SHOWN = 7;
-const { habitFrom, withDay, withFields, withTitle, newNote, slug, pathFor, today, lastDays, dayLabel } = HabitNotes;
+const { habitFrom, withDay, withFields, withTitle, newNote, slug, pathFor, today, lastDays, streaks, dayLabel } = HabitNotes;
 
 // ---- The host protocol: JSON-RPC 2.0 over postMessage with the parent frame.
 
@@ -246,6 +246,21 @@ function render() {
       );
     });
     card.append(week);
+
+    // Streaks count the days as shown, so a click is in them before its write is answered.
+    const shownDays = new Set(habit.days);
+    for (const day of days) if (shownTicked(habit, day)) shownDays.add(day);
+    else shownDays.delete(day);
+    const { current, longest } = streaks(shownDays, state.shownToday);
+    const plural = (n) => `${n} ${n === 1 ? "day" : "days"}`;
+    card.append(
+      element(
+        "div",
+        { className: "streaks" },
+        element("span", { className: current >= 2 ? "streak hot" : "streak", title: `${plural(current)} in a row, up to today` }, element("b", { textContent: String(current) }), current === 1 ? " day in a row" : " days in a row"),
+        element("span", { className: "streak best", title: `Longest: ${plural(longest)}` }, "Best ", element("b", { textContent: String(longest) })),
+      ),
+    );
 
     if (editing === "rename") {
       card.append(
@@ -578,7 +593,7 @@ async function start() {
   try {
     result = await request("ui/initialize", {
       protocolVersion: "2026-01-26",
-      appInfo: { name: "habit-tracker", version: "0.2.0" },
+      appInfo: { name: "habit-tracker", version: "0.3.0" },
       appCapabilities: {},
     });
   } catch (error) {

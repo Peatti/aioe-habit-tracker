@@ -28,4 +28,6 @@ title: "Read 20 pages"
 
 Only yes or no is kept for a day: there are no counts, times or notes per day. The tracker shows the last 7 days and keeps every earlier day as it is. Dates it can't read in the `## Done` section, and days in the future, are left alone and not shown.
 
+The tracker also shows each habit's streaks, worked out from the `## Done` days each time and never stored: the current streak is the run of consecutive days ending today (or yesterday, while today isn't ticked yet), and the longest streak is the longest run among all listed days, however old. Days in the future don't count.
+
 The tracker never deletes a note. Notes in `habits` that are folders, or that it can't read, are left alone.

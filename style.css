@@ -164,6 +164,14 @@ button:disabled { cursor: default; opacity: 0.5; }
 /* Clicked, and the brain hasn't answered yet. */
 .dot.waiting { animation: wait 0.8s ease-in-out infinite; }
 
+/* ---- Streaks: days in a row up to today, and the best run. A live streak of 2 or more glows in the habit's colour. */
+.streaks { display: flex; justify-content: space-between; gap: 8px; margin-top: 14px; font-size: 12.5px; color: var(--muted-fg); }
+.streak { padding: 4px 10px; border-radius: 999px; background: var(--off); }
+.streak b { color: var(--fg); font-weight: 700; font-variant-numeric: tabular-nums; }
+.streak.hot { color: white; background: linear-gradient(90deg, var(--tint), var(--tint-2)); box-shadow: 0 4px 14px -6px var(--tint); }
+.streak.hot b { color: white; }
+.streak.best { background: none; padding-right: 0; }
+
 /* ---- Words under a habit, and the add card. */
 .note { margin: 12px 0 0; font-size: 13px; line-height: 1.4; display: flex; gap: 8px; color: var(--warn); }
 .note::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; margin-top: 7px; background: currentColor; }
